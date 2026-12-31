@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -e
+
+GUION="${1:-script/guion_portal.json}"
+CARPETA_SALIDA="output/portal"
+
+echo "============================================"
+echo "  roblox-video-code - Codespaces setup"
+echo "  Guion: $GUION"
+echo "============================================"
+echo
+
+# 1. Instalar ffmpeg (Codespaces usa Ubuntu)
+if ! command -v ffmpeg >/dev/null 2>&1; then
+  echo "[1/7] Instalando ffmpeg..."
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq ffmpeg
+else
+  echo "[1/7] ffmpeg ya instalado"
+fi
+
+# 2. Instalar dependencias npm
+echo "[2/7] Instalando dependencias npm..."
+npm install --silent
+
+# 3. Instalar Chromium de Playwright con dependencias del sistema
+echo "[3/7] Instalando Chromium + libs de Playwright..."
+npx playwright install --with-deps chromium
+
+# 4. Instalar edge-tts (Python)
+if ! command -v edge-tts >/dev/null 2>&1; then
+  echo "[4/7] Instalando edge-tts..."
+  pip install --quiet edge-tts
+else
+  echo "[4/7] edge-tts ya instalado"
+fi
+
+# 5. Frame de prueba
+echo "[5/7] Renderizando frame de prueba..."
+node render/render.js --mode=frame --guion="$GUION" || {
+  echo "[AVISO] Frame de prueba fallo, continuo..."
+}
+[ -f output/test_frame.png ] && echo "   ✓ output/test_frame.png"
+
+# 6. Render completo por escenas
+echo
+echo "[6/7] Renderizando 12 escenas (30-60 min)..."
+echo "   Puedes cerrar la pestaña; el proceso sigue en el Codespace."
+echo "   Vuelve en ~40 min y corre: ./ver_video_final.sh"
+node render/render_by_scene.js --guion="$GUION"
+
+# 7. Voz + pipeline
+echo
+echo "[7/7] Generando narracion y uniendo video..."
+(cd voice && python3 tts_portal.py)
+node render/pipeline_full.js --guion="$GUION"
+
+# Resultado
+VIDEO="$CARPETA_SALIDA/video_final_portal.mp4"
+[ ! -f "$VIDEO" ] && VIDEO="output/full/video_final_5min.mp4"
+
+if [ -f "$VIDEO" ]; then
+  echo
+  echo "============================================"
+  echo "  ✅ VIDEO LISTO: $VIDEO"
+  echo "============================================"
+  echo
+  echo "Para descargarlo a tu Android:"
+  echo "  1. En el explorador de archivos de Codespaces (izquierda)"
+  echo "  2. Clic derecho en $VIDEO"
+  echo "  3. Download"
+  echo
+else
+  echo "[ERROR] No se genero el video final. Revisa los logs arriba."
+  exit 1
+fi
